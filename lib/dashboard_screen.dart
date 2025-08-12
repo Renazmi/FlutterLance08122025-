@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'dart:convert';
+// Keep Firebase imports but comment them out - DISCONNECTED FROM FIREBASE
+// import 'package:cloud_firestore/cloud_firestore.dart';
+// import 'package:firebase_auth/firebase_auth.dart';
 import 'home_screen.dart';
 import 'diary_screen.dart';
 import 'weather_screen.dart';
@@ -21,67 +24,46 @@ class _DashboardScreenState extends State<DashboardScreen> {
   int _selectedIndex = 0;
   List<DiaryEntry> _diaryEntries = [];
   List<CodingSession> _sessions = [];
-  String? _uid;
 
   @override
   void initState() {
     super.initState();
-    _initUserAndLoad();
+    _loadData();
   }
 
-  Future<void> _initUserAndLoad() async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user != null) {
-      setState(() { _uid = user.uid; });
-      await _loadDiaryEntries();
-      await _loadCodingSessions();
-    }
+  Future<void> _loadData() async {
+    await _loadDiaryEntries();
+    await _loadCodingSessions();
   }
 
   Future<void> _loadDiaryEntries() async {
-    if (_uid == null) return;
-    final snapshot = await FirebaseFirestore.instance.collection('users').doc(_uid).collection('diary').get();
+    final prefs = await SharedPreferences.getInstance();
+    final diaryData = prefs.getString('diary_entries') ?? '[]';
+    final List<dynamic> diaryJson = json.decode(diaryData);
     setState(() {
-      _diaryEntries = snapshot.docs.map((doc) => DiaryEntry.fromJson(doc.data())).toList();
+      _diaryEntries = diaryJson.map((json) => DiaryEntry.fromJson(json)).toList();
     });
   }
 
   Future<void> _saveDiaryEntries() async {
-    if (_uid == null) return;
-    final ref = FirebaseFirestore.instance.collection('users').doc(_uid).collection('diary');
-    // Clear and re-add all
-    final batch = FirebaseFirestore.instance.batch();
-    final docs = await ref.get();
-    for (var doc in docs.docs) {
-      batch.delete(doc.reference);
-    }
-    for (var entry in _diaryEntries) {
-      batch.set(ref.doc(), entry.toJson());
-    }
-    await batch.commit();
+    final prefs = await SharedPreferences.getInstance();
+    final diaryJson = _diaryEntries.map((entry) => entry.toJson()).toList();
+    await prefs.setString('diary_entries', json.encode(diaryJson));
   }
 
   Future<void> _loadCodingSessions() async {
-    if (_uid == null) return;
-    final snapshot = await FirebaseFirestore.instance.collection('users').doc(_uid).collection('coding_sessions').get();
+    final prefs = await SharedPreferences.getInstance();
+    final sessionsData = prefs.getString('coding_sessions') ?? '[]';
+    final List<dynamic> sessionsJson = json.decode(sessionsData);
     setState(() {
-      _sessions = snapshot.docs.map((doc) => CodingSession.fromJson(doc.data())).toList();
+      _sessions = sessionsJson.map((json) => CodingSession.fromJson(json)).toList();
     });
   }
 
   Future<void> _saveCodingSessions() async {
-    if (_uid == null) return;
-    final ref = FirebaseFirestore.instance.collection('users').doc(_uid).collection('coding_sessions');
-    // Clear and re-add all
-    final batch = FirebaseFirestore.instance.batch();
-    final docs = await ref.get();
-    for (var doc in docs.docs) {
-      batch.delete(doc.reference);
-    }
-    for (var session in _sessions) {
-      batch.set(ref.doc(), session.toJson());
-    }
-    await batch.commit();
+    final prefs = await SharedPreferences.getInstance();
+    final sessionsJson = _sessions.map((session) => session.toJson()).toList();
+    await prefs.setString('coding_sessions', json.encode(sessionsJson));
   }
 
   @override
@@ -231,7 +213,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
           ElevatedButton(
             onPressed: () async {
-              await FirebaseAuth.instance.signOut();
+              // Firebase disconnected - just navigate to login
               Navigator.of(context).pop();
               Navigator.of(context).pushReplacement(
                 MaterialPageRoute(builder: (context) => const LoginScreen()),

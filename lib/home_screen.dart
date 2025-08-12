@@ -32,7 +32,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
   String get hoursCodedFormatted {
     int totalSeconds = widget.sessions.fold(0, (sum, s) => sum + (s.durationMinutes * 60));
-    // Add seconds from each session if available
+    
     for (final s in widget.sessions) {
       if (s is CodingSession && s.duration != null) {
         final match = RegExp(r'(\d+)h (\d+)m (\d+)s').firstMatch(s.duration);

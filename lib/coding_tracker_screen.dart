@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'models.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'dart:convert';
+// Keep Firebase imports but comment them out - DISCONNECTED FROM FIREBASE
+// import 'package:cloud_firestore/cloud_firestore.dart';
+// import 'package:firebase_auth/firebase_auth.dart';
 
 class CodingTrackerScreen extends StatefulWidget {
   final String username;
@@ -37,20 +40,28 @@ class _CodingTrackerScreenState extends State<CodingTrackerScreen> with TickerPr
         });
       }
     });
-    _uid = FirebaseAuth.instance.currentUser?.uid;
+    // Firebase disconnected - use local storage instead
+    _uid = widget.username;
   }
 
   Future<void> _addCodingSession(CodingSession session) async {
-    if (_uid == null) return;
-    await FirebaseFirestore.instance.collection('users').doc(_uid).collection('coding_sessions').add(session.toJson());
+    // Firebase disconnected - use local storage
+    final prefs = await SharedPreferences.getInstance();
+    final sessionsData = prefs.getString('coding_sessions') ?? '[]';
+    final List<dynamic> sessionsJson = json.decode(sessionsData);
+    sessionsJson.add(session.toJson());
+    await prefs.setString('coding_sessions', json.encode(sessionsJson));
     widget.onSessionAdded(session);
   }
 
   Future<void> _deleteCodingSession(int index) async {
-    if (_uid == null) return;
-    final snapshot = await FirebaseFirestore.instance.collection('users').doc(_uid).collection('coding_sessions').get();
-    if (snapshot.docs.length > index) {
-      await snapshot.docs[index].reference.delete();
+    // Firebase disconnected - use local storage
+    final prefs = await SharedPreferences.getInstance();
+    final sessionsData = prefs.getString('coding_sessions') ?? '[]';
+    final List<dynamic> sessionsJson = json.decode(sessionsData);
+    if (sessionsJson.length > index) {
+      sessionsJson.removeAt(index);
+      await prefs.setString('coding_sessions', json.encode(sessionsJson));
       setState(() {
         widget.sessions.removeAt(index);
       });

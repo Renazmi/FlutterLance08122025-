@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'dart:convert';
+// Keep Firebase imports but comment them out - DISCONNECTED FROM FIREBASE
+// import 'package:cloud_firestore/cloud_firestore.dart';
+// import 'package:firebase_auth/firebase_auth.dart';
 import 'models.dart';
 
 class DiaryScreen extends StatefulWidget {
@@ -16,29 +19,29 @@ class DiaryScreen extends StatefulWidget {
 
 class _DiaryScreenState extends State<DiaryScreen> {
   final TextEditingController _diaryController = TextEditingController();
-  String? _uid;
 
   @override
   void initState() {
     super.initState();
-    _uid = FirebaseAuth.instance.currentUser?.uid;
+    // Firebase disconnected - using SharedPreferences instead
   }
 
   Future<void> _addDiaryEntry(DiaryEntry entry) async {
-    if (_uid == null) return;
-    await FirebaseFirestore.instance.collection('users').doc(_uid).collection('diary').add(entry.toJson());
     widget.onEntryAdded(entry);
   }
 
   Future<void> _deleteDiaryEntry(int index) async {
-    if (_uid == null) return;
-    final snapshot = await FirebaseFirestore.instance.collection('users').doc(_uid).collection('diary').get();
-    if (snapshot.docs.length > index) {
-      await snapshot.docs[index].reference.delete();
-      setState(() {
-        widget.diaryEntries.removeAt(index);
-      });
-    }
+    setState(() {
+      widget.diaryEntries.removeAt(index);
+    });
+    // Save to SharedPreferences
+    await _saveDiaryEntries();
+  }
+
+  Future<void> _saveDiaryEntries() async {
+    final prefs = await SharedPreferences.getInstance();
+    final diaryJson = widget.diaryEntries.map((entry) => entry.toJson()).toList();
+    await prefs.setString('diary_entries', json.encode(diaryJson));
   }
 
   void _showAddEntryDialog() {
@@ -149,7 +152,6 @@ class _DiaryScreenState extends State<DiaryScreen> {
                   ),
                   IconButton(
                     onPressed: () async {
-                      if (_uid == null) return;
                       final confirm = await showDialog<bool>(
                         context: context,
                         builder: (context) => AlertDialog(
@@ -170,13 +172,11 @@ class _DiaryScreenState extends State<DiaryScreen> {
                         ),
                       );
                       if (confirm != true) return;
-                      final snapshot = await FirebaseFirestore.instance.collection('users').doc(_uid).collection('diary').get();
-                      for (var doc in snapshot.docs) {
-                        await doc.reference.delete();
-                      }
+                      // Clear from SharedPreferences
                       setState(() {
                         widget.diaryEntries.clear();
                       });
+                      await _saveDiaryEntries();
                     },
                     icon: const Icon(Icons.delete_sweep, color: Colors.redAccent, size: 28),
                     tooltip: 'Clear All',

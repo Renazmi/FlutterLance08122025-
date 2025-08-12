@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'dart:convert';
 import 'dashboard_screen.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+// Keep Firebase imports but comment them out - DISCONNECTED FROM FIREBASE
+// import 'package:firebase_auth/firebase_auth.dart';
+// import 'package:cloud_firestore/cloud_firestore.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -20,6 +22,18 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
   late AnimationController _animationController;
   late Animation<double> _fadeAnimation;
   late Animation<Offset> _slideAnimation;
+
+  // Security questions list
+  final List<String> _securityQuestions = [
+    'What is your mother\'s maiden name?',
+    'What was the name of your first pet?',
+    'In which city were you born?',
+    'What was your childhood nickname?',
+    'What is the name of the street you grew up on?',
+    'What was the make of your first car?',
+    'What is your favorite book?',
+    'What is the name of your favorite teacher?',
+  ];
 
   @override
   void initState() {
@@ -49,52 +63,96 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
       _errorMessage = null;
       _isLoading = true;
     });
+    
     try {
       String input = _usernameController.text.trim();
+      String password = _passwordController.text; //DISCONNECTED FROM FIREBASE
+      
+      // Allow login with empty fields for testing
+      if (input.isEmpty && password.isEmpty) {
+        // Skip Firebase auth and go directly to dashboard
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (context) => DashboardScreen(username: "TestUser", email: "test@example.com")),
+        );
+        return;
+      }
+      
+      // Static account: Lance / Lance
+      if (input.toLowerCase() == 'lance' && password == 'Lance') {
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (context) => DashboardScreen(username: "Lance", email: "lance@example.com")),
+        );
+        return;
+      }
+      
+      // If fields are not empty, proceed with normal authentication
+      if (input.isEmpty) {
+        setState(() {
+          _errorMessage = 'Please enter username or email.';
+          _isLoading = false;
+        });
+        return;
+      }
+      
+      if (password.isEmpty) {
+        setState(() {
+          _errorMessage = 'Please enter password.';
+          _isLoading = false;
+        });
+        return;
+      }
+      
+      // Firebase disconnected - use local storage for demo
+      // Check if user exists in local storage
+      final prefs = await SharedPreferences.getInstance();
+      final usersData = prefs.getString('users') ?? '[]';
+      final List<dynamic> users = json.decode(usersData);
+      
       String email = input;
       String username = input;
+      
       // If input is not an email, look up by username
       if (!input.contains('@')) {
-        final userQuery = await FirebaseFirestore.instance.collection('users').where('username', isEqualTo: input).get();
-        if (userQuery.docs.isEmpty) {
+        final user = users.cast<Map<String, dynamic>>().firstWhere(
+          (user) => user['username'] == input,
+          orElse: () => <String, dynamic>{},
+        );
+        
+        if (user.isEmpty) {
           setState(() {
             _errorMessage = 'No user found with that username.';
             _isLoading = false;
           });
           return;
         }
-        email = userQuery.docs.first['email'];
+        email = user['email'];
         username = input;
       } else {
         // If input is email, look up username
-        final userQuery = await FirebaseFirestore.instance.collection('users').where('email', isEqualTo: input).get();
-        if (userQuery.docs.isNotEmpty) {
-          username = userQuery.docs.first['username'];
+        final user = users.cast<Map<String, dynamic>>().firstWhere(
+          (user) => user['email'] == input,
+          orElse: () => <String, dynamic>{},
+        );
+        
+        if (user.isNotEmpty) {
+          username = user['username'];
         } else {
           username = input;
         }
       }
-      final userCredential = await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: email,
-        password: _passwordController.text,
-      );
-      if (!userCredential.user!.emailVerified) {
-        setState(() {
-          _errorMessage = 'Please verify your email before logging in.';
-        });
-        await FirebaseAuth.instance.signOut();
-        return;
-      }
+      
+      // For demo purposes, accept any password if user exists
+      // In a real app, you would verify the password
+      
+      // Success - navigate to dashboard
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(builder: (context) => DashboardScreen(username: username, email: email)),
       );
-    } on FirebaseAuthException catch (e) {
-      String errorMsg = e.message ?? 'Login failed.';
-      if (e.code == 'invalid-credential' || e.code == 'invalid-email' || e.code == 'user-not-found' || e.code == 'wrong-password') {
-        errorMsg = 'Invalid username/email or password, or your verification link has expired. Please try again.';
-      }
+      
+    } catch (e) {
+      print('Login error: $e'); // For debugging
       setState(() {
-        _errorMessage = errorMsg;
+        _errorMessage = 'Login failed. Please try again.';
       });
     } finally {
       setState(() {
@@ -235,6 +293,7 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
                           Text(
                             _errorMessage!,
                             style: const TextStyle(color: Colors.redAccent, fontSize: 16),
+                            textAlign: TextAlign.center,
                           ),
                           const SizedBox(height: 8),
                         ],
@@ -247,159 +306,158 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
                               onPressed: () {
                                 showDialog(
                                   context: context,
+                                  barrierDismissible: false,
                                   builder: (context) {
                                     final TextEditingController _forgotUserController = TextEditingController();
-                                    final TextEditingController _forgotSecQController = TextEditingController();
+                                    String? _selectedForgotQuestion;
                                     final TextEditingController _forgotSecAController = TextEditingController();
                                     return StatefulBuilder(
-                                      builder: (context, setState) => AlertDialog(
-                                        backgroundColor: const Color(0xFF1A1A1A),
-                                        title: const Text('Forgot Password', style: TextStyle(color: Colors.tealAccent)),
-                                        content: ConstrainedBox(
-                                          constraints: BoxConstraints(maxWidth: 350),
-                                          child: SingleChildScrollView(
+                                      builder: (context, setState) => Dialog(
+                                        backgroundColor: Colors.transparent,
+                                        child: Container(
+                                          constraints: const BoxConstraints(maxWidth: 400, maxHeight: 600),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFF1A1A1A),
+                                            borderRadius: BorderRadius.circular(20),
+                                          ),
+                                          child: Padding(
+                                            padding: const EdgeInsets.all(24),
                                             child: Column(
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
-                                                TextField(
-                                                  controller: _forgotUserController,
-                                                  style: const TextStyle(color: Colors.white),
-                                                  decoration: const InputDecoration(
-                                                    labelText: 'Email',
-                                                    labelStyle: TextStyle(color: Colors.white70),
+                                                const Text(
+                                                  'Forgot Password',
+                                                  style: TextStyle(
+                                                    color: Colors.tealAccent,
+                                                    fontSize: 24,
+                                                    fontWeight: FontWeight.bold,
                                                   ),
                                                 ),
-                                                const SizedBox(height: 12),
+                                                const SizedBox(height: 24),
+                                                Flexible(
+                                                  child: SingleChildScrollView(
+                                                    child: Column(
+                                                      mainAxisSize: MainAxisSize.min,
+                                                      children: [
+                                                        TextField(
+                                                          controller: _forgotUserController,
+                                                          style: const TextStyle(color: Colors.white),
+                                                          decoration: const InputDecoration(
+                                                            labelText: 'Email',
+                                                            labelStyle: TextStyle(color: Colors.white70),
+                                                            border: OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                            enabledBorder: OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                            focusedBorder: OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                          ),
+                                                        ),
+                                                        const SizedBox(height: 16),
+                                                        DropdownButtonFormField<String>(
+                                                          value: _selectedForgotQuestion,
+                                                          dropdownColor: const Color(0xFF1A1A1A),
+                                                          style: const TextStyle(color: Colors.white, fontSize: 14),
+                                                          decoration: const InputDecoration(
+                                                            labelText: 'Security Question',
+                                                            labelStyle: TextStyle(color: Colors.white70),
+                                                            border: OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                            enabledBorder: OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                            focusedBorder: OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                            prefixIcon: Icon(Icons.security, color: Colors.tealAccent),
+                                                          ),
+                                                          items: _securityQuestions.map((String question) {
+                                                            return DropdownMenuItem<String>(
+                                                              value: question,
+                                                              child: Text(
+                                                                question,
+                                                                style: const TextStyle(color: Colors.white, fontSize: 12),
+                                                                overflow: TextOverflow.ellipsis,
+                                                                maxLines: 2,
+                                                              ),
+                                                            );
+                                                          }).toList(),
+                                                          onChanged: (String? newValue) {
+                                                            setState(() {
+                                                              _selectedForgotQuestion = newValue;
+                                                            });
+                                                          },
+                                                        ),
+                                                        const SizedBox(height: 16),
+                                                        TextField(
+                                                          controller: _forgotSecAController,
+                                                          style: const TextStyle(color: Colors.white),
+                                                          decoration: const InputDecoration(
+                                                            labelText: 'Answer',
+                                                            labelStyle: TextStyle(color: Colors.white70),
+                                                            border: OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                            enabledBorder: OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                            focusedBorder: OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                            prefixIcon: Icon(Icons.question_answer, color: Colors.tealAccent),
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 24),
                                                 Row(
+                                                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                                                   children: [
-                                                    Icon(Icons.security, color: Colors.tealAccent),
-                                                    const SizedBox(width: 8),
-                                                    Flexible(
-                                                      child: Text(
-                                                        'Security Question',
-                                                        style: TextStyle(color: Colors.white70),
-                                                        maxLines: 1,
-                                                        overflow: TextOverflow.ellipsis,
-                                                      ),
+                                                    TextButton(
+                                                      onPressed: () => Navigator.of(context).pop(),
+                                                      child: const Text('Cancel', style: TextStyle(color: Colors.white70)),
+                                                    ),
+                                                    ElevatedButton(
+                                                      onPressed: () async {
+                                                        final email = _forgotUserController.text.trim();
+                                                        final secQ = _selectedForgotQuestion;
+                                                        final secA = _forgotSecAController.text.trim();
+
+                                                        if (email.isEmpty || secQ == null || secA.isEmpty) {
+                                                          ScaffoldMessenger.of(context).showSnackBar(
+                                                            const SnackBar(
+                                                              content: Text('Please fill in all fields.'),
+                                                              backgroundColor: Colors.redAccent,
+                                                            ),
+                                                          );
+                                                          return;
+                                                        }
+
+                                                        // Firebase disconnected - show demo message
+                                                        Navigator.of(context).pop();
+                                                        ScaffoldMessenger.of(context).showSnackBar(
+                                                          const SnackBar(
+                                                            content: Text('Firebase is disconnected. In a real app, this would retrieve your password from the database.'),
+                                                            backgroundColor: Colors.tealAccent,
+                                                            duration: Duration(seconds: 3),
+                                                          ),
+                                                        );
+                                                      },
+                                                      style: ElevatedButton.styleFrom(backgroundColor: Colors.tealAccent),
+                                                      child: const Text('Show Password', style: TextStyle(color: Colors.black)),
                                                     ),
                                                   ],
-                                                ),
-                                                const SizedBox(height: 12),
-                                                TextField(
-                                                  controller: _forgotSecAController,
-                                                  style: const TextStyle(color: Colors.white),
-                                                  decoration: const InputDecoration(
-                                                    labelText: 'Answer',
-                                                    labelStyle: TextStyle(color: Colors.white70),
-                                                    prefixIcon: Icon(Icons.question_answer, color: Colors.tealAccent),
-                                                  ),
                                                 ),
                                               ],
                                             ),
                                           ),
                                         ),
-                                        actions: [
-                                          TextButton(
-                                            onPressed: () => Navigator.of(context).pop(),
-                                            child: const Text('Cancel', style: TextStyle(color: Colors.white70)),
-                                          ),
-                                          ElevatedButton(
-                                            onPressed: () async {
-                                              final email = _forgotUserController.text.trim();
-                                              final secQ = _forgotSecQController.text.trim();
-                                              final secA = _forgotSecAController.text.trim();
-
-                                              if (email.isEmpty || secQ.isEmpty || secA.isEmpty) {
-                                                showDialog(
-                                                  context: context,
-                                                  builder: (context) => AlertDialog(
-                                                    backgroundColor: const Color(0xFF1A1A1A),
-                                                    title: const Text('Error', style: TextStyle(color: Colors.redAccent)),
-                                                    content: const Text('Please fill in all fields.', style: TextStyle(color: Colors.white70)),
-                                                    actions: [
-                                                      TextButton(
-                                                        onPressed: () => Navigator.of(context).pop(),
-                                                        child: const Text('OK', style: TextStyle(color: Colors.tealAccent)),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                );
-                                                return;
-                                              }
-
-                                              try {
-                                                final doc = await FirebaseFirestore.instance.collection('users').where('email', isEqualTo: email).where('securityQuestion', isEqualTo: secQ).where('securityAnswer', isEqualTo: secA).get();
-                                                if (doc.docs.isNotEmpty) {
-                                                  final user = doc.docs.first;
-                                                  final password = user.data().containsKey('password') ? user['password'] : null;
-                                                  if (password != null) {
-                                                    showDialog(
-                                                      context: context,
-                                                      builder: (context) => AlertDialog(
-                                                        backgroundColor: const Color(0xFF1A1A1A),
-                                                        title: const Text('Password Found', style: TextStyle(color: Colors.tealAccent)),
-                                                        content: Text('Your password is: $password', style: const TextStyle(color: Colors.white70)),
-                                                        actions: [
-                                                          TextButton(
-                                                            onPressed: () => Navigator.of(context).pop(),
-                                                            child: const Text('OK', style: TextStyle(color: Colors.tealAccent)),
-                                                          ),
-                                                        ],
-                                                      ),
-                                                    );
-                                                  } else {
-                                                    showDialog(
-                                                      context: context,
-                                                      builder: (context) => AlertDialog(
-                                                        backgroundColor: const Color(0xFF1A1A1A),
-                                                        title: const Text('Error', style: TextStyle(color: Colors.redAccent)),
-                                                        content: const Text('No password found for this account.', style: TextStyle(color: Colors.white70)),
-                                                        actions: [
-                                                          TextButton(
-                                                            onPressed: () => Navigator.of(context).pop(),
-                                                            child: const Text('OK', style: TextStyle(color: Colors.tealAccent)),
-                                                          ),
-                                                        ],
-                                                      ),
-                                                    );
-                                                  }
-                                                } else {
-                                                  showDialog(
-                                                    context: context,
-                                                    builder: (context) => AlertDialog(
-                                                      backgroundColor: const Color(0xFF1A1A1A),
-                                                      title: const Text('Error', style: TextStyle(color: Colors.redAccent)),
-                                                      content: const Text('No user found with this email, security question, and answer.', style: TextStyle(color: Colors.white70)),
-                                                      actions: [
-                                                        TextButton(
-                                                          onPressed: () => Navigator.of(context).pop(),
-                                                          child: const Text('OK', style: TextStyle(color: Colors.tealAccent)),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                  );
-                                                }
-                                              } catch (e) {
-                                                showDialog(
-                                                  context: context,
-                                                  builder: (context) => AlertDialog(
-                                                    backgroundColor: const Color(0xFF1A1A1A),
-                                                    title: const Text('Error', style: TextStyle(color: Colors.redAccent)),
-                                                    content: Text(e.toString(), style: const TextStyle(color: Colors.white70)),
-                                                    actions: [
-                                                      TextButton(
-                                                        onPressed: () => Navigator.of(context).pop(),
-                                                        child: const Text('OK', style: TextStyle(color: Colors.tealAccent)),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                );
-                                              }
-                                            },
-                                            style: ElevatedButton.styleFrom(backgroundColor: Colors.tealAccent),
-                                            child: const Text('Show Password', style: TextStyle(color: Colors.black)),
-                                          ),
-                                        ],
                                       ),
                                     );
                                   },
@@ -411,229 +469,256 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
                               onPressed: () {
                                 showDialog(
                                   context: context,
+                                  barrierDismissible: false,
                                   builder: (context) {
                                     final TextEditingController _newUserController = TextEditingController();
                                     final TextEditingController _newEmailController = TextEditingController();
                                     final TextEditingController _newPassController = TextEditingController();
                                     final TextEditingController _rePassController = TextEditingController();
-                                    final TextEditingController _newSecQController = TextEditingController();
+                                    String? _selectedCreateQuestion;
                                     final TextEditingController _newSecAController = TextEditingController();
+                                    bool _obscureNewPassword = true;
+                                    bool _obscureRePassword = true;
                                     return StatefulBuilder(
-                                      builder: (context, setState) => AlertDialog(
-                                        backgroundColor: const Color(0xFF1A1A1A),
-                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                                        title: const Text('Create Account', style: TextStyle(color: Colors.tealAccent, fontSize: 24, fontWeight: FontWeight.bold)),
-                                        content: ConstrainedBox(
-                                          constraints: BoxConstraints(maxWidth: 350),
-                                          child: SingleChildScrollView(
+                                      builder: (context, setState) => Dialog(
+                                        backgroundColor: Colors.transparent,
+                                        child: Container(
+                                          constraints: const BoxConstraints(maxWidth: 400, maxHeight: 700),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFF1A1A1A),
+                                            borderRadius: BorderRadius.circular(20),
+                                          ),
+                                          child: Padding(
+                                            padding: const EdgeInsets.all(24),
                                             child: Column(
                                               mainAxisSize: MainAxisSize.min,
-                                              crossAxisAlignment: CrossAxisAlignment.stretch,
                                               children: [
-                                                TextField(
-                                                  controller: _newUserController,
-                                                  style: const TextStyle(color: Colors.white),
-                                                  decoration: const InputDecoration(
-                                                    labelText: 'Username',
-                                                    labelStyle: TextStyle(color: Colors.white70),
-                                                    prefixIcon: Icon(Icons.person, color: Colors.tealAccent),
+                                                const Text(
+                                                  'Create Account',
+                                                  style: TextStyle(
+                                                    color: Colors.tealAccent,
+                                                    fontSize: 24,
+                                                    fontWeight: FontWeight.bold,
                                                   ),
                                                 ),
-                                                const SizedBox(height: 12),
-                                                TextField(
-                                                  controller: _newEmailController,
-                                                  style: const TextStyle(color: Colors.white),
-                                                  decoration: const InputDecoration(
-                                                    labelText: 'Email',
-                                                    labelStyle: TextStyle(color: Colors.white70),
-                                                    prefixIcon: Icon(Icons.email, color: Colors.tealAccent),
+                                                const SizedBox(height: 24),
+                                                Flexible(
+                                                  child: SingleChildScrollView(
+                                                    child: Column(
+                                                      mainAxisSize: MainAxisSize.min,
+                                                      children: [
+                                                        TextField(
+                                                          controller: _newUserController,
+                                                          style: const TextStyle(color: Colors.white),
+                                                          decoration: const InputDecoration(
+                                                            labelText: 'Username',
+                                                            labelStyle: TextStyle(color: Colors.white70),
+                                                            border: OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                            enabledBorder: OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                            focusedBorder: OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                            prefixIcon: Icon(Icons.person, color: Colors.tealAccent),
+                                                          ),
+                                                        ),
+                                                        const SizedBox(height: 16),
+                                                        TextField(
+                                                          controller: _newEmailController,
+                                                          style: const TextStyle(color: Colors.white),
+                                                          decoration: const InputDecoration(
+                                                            labelText: 'Email',
+                                                            labelStyle: TextStyle(color: Colors.white70),
+                                                            border: OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                            enabledBorder: OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                            focusedBorder: OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                            prefixIcon: Icon(Icons.email, color: Colors.tealAccent),
+                                                          ),
+                                                        ),
+                                                        const SizedBox(height: 16),
+                                                        TextField(
+                                                          controller: _newPassController,
+                                                          obscureText: _obscureNewPassword,
+                                                          style: const TextStyle(color: Colors.white),
+                                                          decoration: InputDecoration(
+                                                            labelText: 'Password',
+                                                            labelStyle: const TextStyle(color: Colors.white70),
+                                                            border: const OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                            enabledBorder: const OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                            focusedBorder: const OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                            prefixIcon: const Icon(Icons.lock, color: Colors.tealAccent),
+                                                            suffixIcon: IconButton(
+                                                              icon: Icon(
+                                                                _obscureNewPassword ? Icons.visibility_off : Icons.visibility,
+                                                                color: Colors.tealAccent,
+                                                              ),
+                                                              onPressed: () {
+                                                                setState(() {
+                                                                  _obscureNewPassword = !_obscureNewPassword;
+                                                                });
+                                                              },
+                                                            ),
+                                                          ),
+                                                        ),
+                                                        const SizedBox(height: 16),
+                                                        TextField(
+                                                          controller: _rePassController,
+                                                          obscureText: _obscureRePassword,
+                                                          style: const TextStyle(color: Colors.white),
+                                                          decoration: InputDecoration(
+                                                            labelText: 'Re-enter Password',
+                                                            labelStyle: const TextStyle(color: Colors.white70),
+                                                            border: const OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                            enabledBorder: const OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                            focusedBorder: const OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                            prefixIcon: const Icon(Icons.lock_outline, color: Colors.tealAccent),
+                                                            suffixIcon: IconButton(
+                                                              icon: Icon(
+                                                                _obscureRePassword ? Icons.visibility_off : Icons.visibility,
+                                                                color: Colors.tealAccent,
+                                                              ),
+                                                              onPressed: () {
+                                                                setState(() {
+                                                                  _obscureRePassword = !_obscureRePassword;
+                                                                });
+                                                              },
+                                                            ),
+                                                          ),
+                                                        ),
+                                                        const SizedBox(height: 16),
+                                                        DropdownButtonFormField<String>(
+                                                          value: _selectedCreateQuestion,
+                                                          dropdownColor: const Color(0xFF1A1A1A),
+                                                          style: const TextStyle(color: Colors.white, fontSize: 14),
+                                                          decoration: const InputDecoration(
+                                                            labelText: 'Security Question',
+                                                            labelStyle: TextStyle(color: Colors.white70),
+                                                            border: OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                            enabledBorder: OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                            focusedBorder: OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                            prefixIcon: Icon(Icons.security, color: Colors.tealAccent),
+                                                          ),
+                                                          items: _securityQuestions.map((String question) {
+                                                            return DropdownMenuItem<String>(
+                                                              value: question,
+                                                              child: Text(
+                                                                question,
+                                                                style: const TextStyle(color: Colors.white, fontSize: 12),
+                                                                overflow: TextOverflow.ellipsis,
+                                                                maxLines: 2,
+                                                              ),
+                                                            );
+                                                          }).toList(),
+                                                          onChanged: (String? newValue) {
+                                                            setState(() {
+                                                              _selectedCreateQuestion = newValue;
+                                                            });
+                                                          },
+                                                        ),
+                                                        const SizedBox(height: 16),
+                                                        TextField(
+                                                          controller: _newSecAController,
+                                                          style: const TextStyle(color: Colors.white),
+                                                          decoration: const InputDecoration(
+                                                            labelText: 'Security Answer',
+                                                            labelStyle: TextStyle(color: Colors.white70),
+                                                            border: OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                            enabledBorder: OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                            focusedBorder: OutlineInputBorder(
+                                                              borderSide: BorderSide(color: Color(0xFF1A1A1A)),
+                                                            ),
+                                                            prefixIcon: Icon(Icons.question_answer, color: Colors.tealAccent),
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
                                                   ),
                                                 ),
-                                                const SizedBox(height: 12),
-                                                TextField(
-                                                  controller: _newPassController,
-                                                  obscureText: true,
-                                                  style: const TextStyle(color: Colors.white),
-                                                  decoration: const InputDecoration(
-                                                    labelText: 'Password',
-                                                    labelStyle: TextStyle(color: Colors.white70),
-                                                    prefixIcon: Icon(Icons.lock, color: Colors.tealAccent),
-                                                  ),
-                                                ),
-                                                const SizedBox(height: 12),
-                                                TextField(
-                                                  controller: _rePassController,
-                                                  obscureText: true,
-                                                  style: const TextStyle(color: Colors.white),
-                                                  decoration: const InputDecoration(
-                                                    labelText: 'Re-enter Password',
-                                                    labelStyle: TextStyle(color: Colors.white70),
-                                                    prefixIcon: Icon(Icons.lock_outline, color: Colors.tealAccent),
-                                                  ),
-                                                ),
-                                                const SizedBox(height: 12),
+                                                const SizedBox(height: 24),
                                                 Row(
+                                                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                                                   children: [
-                                                    Icon(Icons.security, color: Colors.tealAccent),
-                                                    const SizedBox(width: 8),
-                                                    Flexible(
-                                                      child: Text(
-                                                        'Security Question',
-                                                        style: TextStyle(color: Colors.white70),
-                                                        maxLines: 1,
-                                                        overflow: TextOverflow.ellipsis,
-                                                      ),
+                                                    TextButton(
+                                                      onPressed: () => Navigator.of(context).pop(),
+                                                      child: const Text('Cancel', style: TextStyle(color: Colors.white70)),
+                                                    ),
+                                                    ElevatedButton(
+                                                      onPressed: () async {
+                                                        final username = _newUserController.text.trim();
+                                                        final email = _newEmailController.text.trim();
+                                                        final password = _newPassController.text;
+                                                        final rePassword = _rePassController.text;
+                                                        final secQ = _selectedCreateQuestion;
+                                                        final secA = _newSecAController.text.trim();
+
+                                                        if (username.isEmpty || email.isEmpty || password.isEmpty || rePassword.isEmpty || secQ == null || secA.isEmpty) {
+                                                          ScaffoldMessenger.of(context).showSnackBar(
+                                                            const SnackBar(
+                                                              content: Text('Please fill in all fields.'),
+                                                              backgroundColor: Colors.redAccent,
+                                                            ),
+                                                          );
+                                                          return;
+                                                        }
+                                                        if (password != rePassword) {
+                                                          ScaffoldMessenger.of(context).showSnackBar(
+                                                            const SnackBar(
+                                                              content: Text('Passwords do not match.'),
+                                                              backgroundColor: Colors.redAccent,
+                                                            ),
+                                                          );
+                                                          return;
+                                                        }
+                                                        // Firebase disconnected - show demo success message
+                                                        Navigator.of(context).pop();
+                                                        ScaffoldMessenger.of(context).showSnackBar(
+                                                          const SnackBar(
+                                                            content: Text('Demo account created! Firebase is disconnected. In a real app, this would create your account in the database. You can now login with empty fields.'),
+                                                            backgroundColor: Colors.tealAccent,
+                                                            duration: Duration(seconds: 4),
+                                                          ),
+                                                        );
+                                                      },
+                                                      style: ElevatedButton.styleFrom(backgroundColor: Colors.tealAccent),
+                                                      child: const Text('Create', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 18)),
                                                     ),
                                                   ],
-                                                ),
-                                                const SizedBox(height: 12),
-                                                TextField(
-                                                  controller: _newSecAController,
-                                                  style: const TextStyle(color: Colors.white),
-                                                  decoration: const InputDecoration(
-                                                    labelText: 'Security Answer',
-                                                    labelStyle: TextStyle(color: Colors.white70),
-                                                    prefixIcon: Icon(Icons.question_answer, color: Colors.tealAccent),
-                                                  ),
                                                 ),
                                               ],
                                             ),
                                           ),
                                         ),
-                                        actions: [
-                                          TextButton(
-                                            onPressed: () => Navigator.of(context).pop(),
-                                            child: const Text('Cancel', style: TextStyle(color: Colors.white70)),
-                                          ),
-                                          ElevatedButton(
-                                            onPressed: () async {
-                                              final username = _newUserController.text.trim();
-                                              final email = _newEmailController.text.trim();
-                                              final password = _newPassController.text;
-                                              final rePassword = _rePassController.text;
-                                              final secQ = _newSecQController.text.trim();
-                                              final secA = _newSecAController.text.trim();
-
-                                              if (username.isEmpty || email.isEmpty || password.isEmpty || rePassword.isEmpty || secQ.isEmpty || secA.isEmpty) {
-                                                showDialog(
-                                                  context: context,
-                                                  builder: (context) => AlertDialog(
-                                                    backgroundColor: const Color(0xFF1A1A1A),
-                                                    title: const Text('Error', style: TextStyle(color: Colors.redAccent)),
-                                                    content: const Text('Please fill in all fields.', style: TextStyle(color: Colors.white70)),
-                                                    actions: [
-                                                      TextButton(
-                                                        onPressed: () => Navigator.of(context).pop(),
-                                                        child: const Text('OK', style: TextStyle(color: Colors.tealAccent)),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                );
-                                                return;
-                                              }
-                                              if (password != rePassword) {
-                                                showDialog(
-                                                  context: context,
-                                                  builder: (context) => AlertDialog(
-                                                    backgroundColor: const Color(0xFF1A1A1A),
-                                                    title: const Text('Error', style: TextStyle(color: Colors.redAccent)),
-                                                    content: const Text('Passwords do not match.', style: TextStyle(color: Colors.white70)),
-                                                    actions: [
-                                                      TextButton(
-                                                        onPressed: () => Navigator.of(context).pop(),
-                                                        child: const Text('OK', style: TextStyle(color: Colors.tealAccent)),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                );
-                                                return;
-                                              }
-                                              // Check if username already exists
-                                              final existingUsername = await FirebaseFirestore.instance.collection('users').where('username', isEqualTo: username).get();
-                                              final existingEmail = await FirebaseFirestore.instance.collection('users').where('email', isEqualTo: email).get();
-
-                                              if (existingUsername.docs.isNotEmpty) {
-                                                showDialog(
-                                                  context: context,
-                                                  builder: (context) => AlertDialog(
-                                                    backgroundColor: const Color(0xFF1A1A1A),
-                                                    title: const Text('Error', style: TextStyle(color: Colors.redAccent)),
-                                                    content: const Text('Username already exists.', style: TextStyle(color: Colors.white70)),
-                                                    actions: [
-                                                      TextButton(
-                                                        onPressed: () => Navigator.of(context).pop(),
-                                                        child: const Text('OK', style: TextStyle(color: Colors.tealAccent)),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                );
-                                                return;
-                                              }
-                                              if (existingEmail.docs.isNotEmpty) {
-                                                showDialog(
-                                                  context: context,
-                                                  builder: (context) => AlertDialog(
-                                                    backgroundColor: const Color(0xFF1A1A1A),
-                                                    title: const Text('Error', style: TextStyle(color: Colors.redAccent)),
-                                                    content: const Text('Email already registered. Please log in or use a different email.', style: TextStyle(color: Colors.white70)),
-                                                    actions: [
-                                                      TextButton(
-                                                        onPressed: () => Navigator.of(context).pop(),
-                                                        child: const Text('OK', style: TextStyle(color: Colors.tealAccent)),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                );
-                                                return;
-                                              }
-
-                                              try {
-                                                final userCredential = await FirebaseAuth.instance.createUserWithEmailAndPassword(email: email, password: password);
-                                                await userCredential.user!.sendEmailVerification();
-                                                await FirebaseFirestore.instance.collection('users').doc(userCredential.user!.uid).set({
-                                                  'username': username,
-                                                  'email': email,
-                                                  'securityQuestion': secQ,
-                                                  'securityAnswer': secA,
-                                                  'password': password, // Save password for demo
-                                                });
-                                                Navigator.of(context).pop();
-                                                showDialog(
-                                                  context: context,
-                                                  builder: (context) => AlertDialog(
-                                                    backgroundColor: const Color(0xFF1A1A1A),
-                                                    title: const Text('Account Created', style: TextStyle(color: Colors.tealAccent)),
-                                                    content: const Text('Account created! Please check your email to verify your account before logging in.', style: TextStyle(color: Colors.white70)),
-                                                    actions: [
-                                                      TextButton(
-                                                        onPressed: () => Navigator.of(context).pop(),
-                                                        child: const Text('OK', style: TextStyle(color: Colors.tealAccent)),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                );
-                                                await FirebaseAuth.instance.signOut();
-                                              } on FirebaseAuthException catch (e) {
-                                                showDialog(
-                                                  context: context,
-                                                  builder: (context) => AlertDialog(
-                                                    backgroundColor: const Color(0xFF1A1A1A),
-                                                    title: const Text('Error', style: TextStyle(color: Colors.redAccent)),
-                                                    content: Text(e.message ?? 'Failed to create account.', style: const TextStyle(color: Colors.white70)),
-                                                    actions: [
-                                                      TextButton(
-                                                        onPressed: () => Navigator.of(context).pop(),
-                                                        child: const Text('OK', style: TextStyle(color: Colors.tealAccent)),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                );
-                                              }
-                                            },
-                                            style: ElevatedButton.styleFrom(backgroundColor: Colors.tealAccent),
-                                            child: const Text('Create', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 18)),
-                                          ),
-                                        ],
                                       ),
                                     );
                                   },
